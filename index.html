@@ -40,11 +40,24 @@ const make = () => { const c = document.createElement("canvas"); c.width = W; c.
 const gold = make(), face = make();
 let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
 
+const LABEL = [1, 2, 4, 0, 3, 5, 6];   // which phrase each close-up shows
+
+// around each close-up spot, only that spot's phrase is written
+function near(x, y) {
+  let best = null, d = 300;
+  spots.forEach((s, i) => {
+    const e = Math.hypot(x - CONFIG[s][0] * W, y - CONFIG[s][1] * H);
+    if (e < d) { d = e; best = SHOW[LABEL[i]][0]; }
+  });
+  return best;
+}
+
 function words(ctx) {
   ctx.textBaseline = "top";
   for (let y = 0; y < H; y += 11) {
     for (let x = -rnd() * 80; x < W;) {
-      const t = L[rnd() * L.length | 0];
+      const any = L[rnd() * L.length | 0];
+      const t = near(x + 40, y + 6) || any;
       ctx.font = "bold 13px serif";
       ctx.fillStyle = ["#ffe3b8","#f0b776","#fff4e2","#d9925a"][rnd() * 4 | 0];
       ctx.fillText(t, x, y);
@@ -96,7 +109,7 @@ function view(layer, cx, cy, z, a) {
 
 // real "I love you" in 6 languages: [text, language]
 const SHOW = [
-  ["I love you", "English"],
+  ["Ti amo", "Italian"],
   ["मैं तुमसे प्यार करता हूँ", "Hindi"],
   ["Je t’aime", "French"],
   ["Te amo", "Spanish"],
@@ -152,7 +165,7 @@ function frame(time) {
       g.fillStyle = glow; g.fillRect(320, 455, 440, 440);
       g.strokeStyle = "#fff"; g.lineWidth = 4;
       g.beginPath(); g.arc(540, 675, r, 0, 7); g.stroke();
-      const [s, lang] = SHOW[[1, 2, 4, 0, 3, 5, 6][i]];
+      const [s, lang] = SHOW[LABEL[i]];
       g.fillStyle = "rgba(0,0,0,.8)"; g.fillRect(90, 400, 900, 180);
       text(s, 540, 465, "bold 72px serif", "#ffffff");
       text(lang, 540, 542, "italic 40px serif", "#ffd9a0");

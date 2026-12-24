@@ -17,19 +17,23 @@ const CONFIG = {
   photo: "photo.jpg",
   music: "song.mp3",   // optional
   topText: "before 2026 ends,",
-  topText2: "I made you this",
+  topText2: "I want to say I love you…",
   title: "I wrote \u201CI love you\u201D in 60 languages",
   title2: "and it turned into you",
   ending: "Happy New Year, my love",
-  // x, y of each spot (0 to 1). Open your-link/?set to find them
-  eyes:    [0.45, 0.35],
-  smile:   [0.50, 0.55],
-  earring: [0.30, 0.55]
+  // x, y of each close-up (0 to 1). Open your-link/?set to find them
+  eyes:     [0.39, 0.22],
+  smile:    [0.28, 0.35],
+  earring:  [0.75, 0.48],
+  forehead: [0.36, 0.13],
+  nose:     [0.28, 0.28],
+  hair:     [0.65, 0.16],
+  necklace: [0.52, 0.76]
 };
 /* ================================= */
 
 const L = ["I love you","Te amo","Je t'aime","Ti amo","Ich liebe dich","मैं तुमसे प्यार करता हूँ","मी तुझ्यावर प्रेम करतो","હું તને પ્રેમ કરું છું","আমি তোমায় ভালোবাসি","ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ","நான் உன்னை காதலிக்கிறேன்","నేను నిన్ను ప్రేమిస్తున్నాను","ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ","ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു","म तिमीलाई माया गर्छु","我爱你","愛してる","사랑해","Anh yêu em","ฉันรักคุณ","Aku cinta kamu","Mahal kita","Saya cintakan awak","Я тебя люблю","Я тебе кохаю","Kocham cię","Miluji tě","Ľúbim ťa","Volim te","Ljubim te","Te iubesc","Szeretlek","Обичам те","Σ' αγαπώ","Seni seviyorum","دوستت دارم","أحبك","אני אוהב אותך","Jeg elsker dig","Jag älskar dig","Jeg elsker deg","Ég elska þig","Rakastan sinua","Ma armastan sind","Es tevi mīlu","Aš tave myliu","Ik hou van jou","Ek is lief vir jou","Nakupenda","Ngiyakuthanda","Ndiyakuthanda","Mo nifẹ rẹ","Ina son ki","T'estimo","Amo-te","Maite zaitut","Quérote","Ti vogghiu beni","Dw i'n dy garu di","Mi amas vin"];
-const spots = [["eyes"],["smile"],["earring"]];
+const spots = ["eyes","smile","earring","forehead","nose","hair","necklace"];
 const W = 1600, H = 2000;
 const cv = document.getElementById("c"), g = cv.getContext("2d");
 const make = () => { const c = document.createElement("canvas"); c.width = W; c.height = H; return c; };
@@ -97,18 +101,30 @@ const SHOW = [
   ["Je t’aime", "French"],
   ["Te amo", "Spanish"],
   ["愛してる", "Japanese"],
-  ["사랑해", "Korean"]
+  ["사랑해", "Korean"],
+  ["Ich liebe dich", "German"]
 ];
 
-function frame(t) {
+const INTRO = 4, HOLD = 4.2, BACK = 8 + 7 * HOLD;   // each close-up: 1s move + 3.2s pause
+
+function frame(time) {
   g.fillStyle = "#000000"; g.fillRect(0, 0, 1080, 1650);
+  if (time < INTRO) {   // opening words only
+    const a = ease(time * 1.5) * (1 - ease((time - INTRO + .7) / .7));
+    const f = "italic 68px 'Instrument Serif',Georgia,serif";
+    text(CONFIG.topText, 540, 640, f, "#fff", a);
+    text(CONFIG.topText2, 540, 740, f, "#fff", a);
+    return;
+  }
+  const t = time - INTRO;
   const base = 0.68, full = [800, 1000, base];
   const out = ease((t - 2) / 4);
   let cam = [800, 1000, mix(2.4, base, out)];
 
-  if (t >= 8 && t < 18.5) {
-    const stops = [full, ...spots.map(s => [CONFIG[s[0]][0] * W, CONFIG[s[0]][1] * H, 2.3]), full];
-    const u = (t - 8) / 2.625, i = Math.min(3, u | 0), p = ease((u - i) * 1.7);
+  if (t >= 8 && t < BACK + 1.5) {
+    const stops = [full, ...spots.map(s => [CONFIG[s][0] * W, CONFIG[s][1] * H, 2.3]), full];
+    const u = (t - 8) / HOLD, i = Math.min(7, u | 0);
+    const p = ease((t - 8 - i * HOLD) / (i < 7 ? 1 : 1.5));
     cam = stops[i].map((v, k) => mix(v, stops[i + 1][k], p));
   }
 
@@ -119,30 +135,24 @@ function frame(t) {
 
   // big words at the start
   const z = mix(1.4, .25, out), a = 1 - ease((t - 3) / 2.5);
-  if (a > 0)
-    big.forEach(x => text(x.t, 540 + x.x * z, 675 + x.y * z, `bold ${x.s * z}px serif`, x.c, a * .3 * ease(t)));
-  const k = mix(1, .55, ease((t - 1.5) / 4)), o = ease(t * 2) * (1 - ease(t - 4.8));
-  if (o > 0) {
-    g.shadowColor = "#000"; g.shadowBlur = 30;
-    SHOW.forEach(([s, lang], i) => {
-      const y = 720 + (i - 2.5) * 170 * k;
-      text(s, 540, y, `bold ${82 * k}px serif`, i ? "#ffd9a0" : "#ffffff", o);
-      text(lang, 540, y + 68 * k, `italic ${34 * k}px serif`, "#ffffff", o * .8);
-    });
-    g.shadowBlur = 0;
+  if (a > 0) {
+    big.forEach(x => text(x.t, 540 + x.x * z, 675 + x.y * z, `bold ${x.s * z}px serif`, x.c, a * ease(t)));
+    g.fillStyle = "#000"; g.globalAlpha = a * .8;
+    g.fillRect(540 - 270 * z, 675 - 60 * z, 540 * z, 120 * z); g.globalAlpha = 1;
+    text("I love you", 540, 675, `bold ${100 * z}px serif`, "#fff6e8", a);
   }
 
   // glowing touch + language name
-  if (t >= 8 && t < 18.5) {
-    const u = (t - 8) / 2.625, i = u | 0;
-    if (i < 3 && u - i > .55) {
+  if (t >= 8 && t < BACK) {
+    const i = (t - 8) / HOLD | 0;
+    if (t - 8 - i * HOLD > 1) {
       const r = 30 + 14 * Math.sin(t * 8);
       const glow = g.createRadialGradient(540, 675, 0, 540, 675, 220);
       glow.addColorStop(0, "rgba(255,200,120,.45)"); glow.addColorStop(1, "rgba(255,200,120,0)");
       g.fillStyle = glow; g.fillRect(320, 455, 440, 440);
       g.strokeStyle = "#fff"; g.lineWidth = 4;
       g.beginPath(); g.arc(540, 675, r, 0, 7); g.stroke();
-      const [s, lang] = SHOW[[1, 2, 4][i]];
+      const [s, lang] = SHOW[[1, 2, 4, 0, 3, 5, 6][i]];
       g.fillStyle = "rgba(0,0,0,.8)"; g.fillRect(90, 400, 900, 180);
       text(s, 540, 465, "bold 72px serif", "#ffffff");
       text(lang, 540, 542, "italic 40px serif", "#ffd9a0");
@@ -156,10 +166,9 @@ function frame(t) {
 
   g.shadowColor = "#000"; g.shadowBlur = 20;
   const cap = (s, y, al) => text(s, 540, y, "italic 68px 'Instrument Serif',Georgia,serif", "#fff", al);
-  if (t < 2.5) { cap(CONFIG.topText, 130, 1 - ease((t - 2) * 2)); cap(CONFIG.topText2, 210, 1 - ease((t - 2) * 2)); }
-  else if (t < 6) cap("one love, every language", 130, ease(t - 2.5));
+  if (t > 2.5 && t < 6) cap("one love, every language", 130, ease(t - 2.5));
   else if (t < 9) cap("until it became you", 130, ease(t - 6));
-  if (t > 19) cap(CONFIG.ending, 1180, ease(t - 19));
+  if (t > BACK + 2) cap(CONFIG.ending, 1180, ease(t - BACK - 2));
   g.shadowBlur = 0;
 
   text(CONFIG.title, 540, 1420, "bold 46px sans-serif", "#fff");
@@ -173,6 +182,7 @@ function fit() {
 addEventListener("resize", fit); fit();
 
 const img = new Image(), song = new Audio(CONFIG.music);
+song.loop = true;
 const setMode = location.search.includes("set");
 let playing = false, ready = false;
 
@@ -183,7 +193,7 @@ function message(s) {
 
 img.onload = () => {
   build(img); ready = true;
-  if (setMode) view(face, 800, 1000, .675, 1); else message("Tap to open \u2764");
+  if (setMode) view(face, 800, 1000, .675, 1); else message("Tap to start \u2764");
 };
 img.onerror = () => message("photo.jpg not found");
 img.src = CONFIG.photo;
@@ -202,7 +212,7 @@ cv.onclick = e => {
   (function loop(now) {
     const t = Math.max(0, (now - t0) / 1000);
     frame(t);
-    if (t < 23) requestAnimationFrame(loop);
+    if (t < INTRO + BACK + 8) requestAnimationFrame(loop);
     else { playing = false; song.pause(); }   // tap again to replay
   })(t0);
 };

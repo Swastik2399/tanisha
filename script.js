@@ -5,11 +5,9 @@ const W = 1000, H = 1400, words = [];
 const make = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
 const mask = make(W * 2, H * 2), pic = make(W, H), face = make(W, H);
 const fx = face.getContext("2d");
-const EW = PIC.eyeWidth || 120;   // eye half-width for blinking
-const EH = PIC.eyeHeight || 55;   // eye half-height for blinking
 const song = new Audio("song.mp3");
 song.loop = true;
-let started = false;
+let eyes, EW, EH, skins, frames, last, clock = 0, paused = false, started = false, missing = false;
 
 function resize() {
   const d = Math.min(devicePixelRatio || 1, 2);
@@ -56,41 +54,82 @@ function placeholder() {
   const c = make(W, H), g = c.getContext("2d");
   g.fillStyle = "#ccc";
   g.fillRect(0, 0, W, H);
-  [PIC.leftEye, PIC.rightEye].forEach(e => {
-    const x = e.x * W, y = e.y * H;
-    [[115, 55, "#222"], [100, 42, "#eee"], [42, 42, "#333"], [18, 18, "#000"]].forEach(([rx, ry, color]) => {
-      g.fillStyle = color;
-      g.beginPath();
-      g.ellipse(x, y, rx, ry, 0, 0, 7);
-      g.fill();
-    });
-  });
+  g.fillStyle = "#222";
+  for (const x of [340, 660]) {
+    g.beginPath();
+    g.ellipse(x, 590, 90, 40, 0, 0, 7);
+    g.fill();
+  }
   return c;
+}
+
+// First visit: tap both eyes
+function setup() {
+  const taps = [];
+  let box;
+  const show = () => {
+    if (eyes) return;
+    const s = Math.min(canvas.width / W, canvas.height / H);
+    box = { s, x: (canvas.width - W * s) / 2, y: (canvas.height - H * s) / 2 };
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(pic, box.x, box.y, W * s, H * s);
+    ctx.fillStyle = "#ff3b6b";
+    for (const e of taps) {
+      ctx.beginPath();
+      ctx.arc(box.x + e.x * W * s, box.y + e.y * H * s, 8, 0, 7);
+      ctx.fill();
+    }
+    caption.textContent = missing ? "photo.jpg not found"
+      : taps.length ? "Now tap the other eye" : "Tap the center of one eye";
+    requestAnimationFrame(show);
+  };
+  canvas.onclick = ev => {
+    if (missing) return;
+    const d = canvas.width / canvas.clientWidth;
+    taps.push({
+      x: +((ev.clientX * d - box.x) / (W * box.s)).toFixed(3),
+      y: +((ev.clientY * d - box.y) / (H * box.s)).toFixed(3)
+    });
+    if (taps.length < 2) return;
+    taps.sort((a, b) => a.x - b.x);
+    localStorage.setItem("eyes:" + location.pathname, JSON.stringify(taps));
+    prompt("To save for everyone, paste this as your pic.js",
+      `const PIC = { file: "${PIC.file}", leftEye: ${JSON.stringify(taps[0])}, rightEye: ${JSON.stringify(taps[1])}, ready: true };`);
+    start(taps);
+  };
+  show();
 }
 
 // Both eyes close and open together
 function blink(b) {
   fx.drawImage(pic, 0, 0);
   if (b <= 0) return;
-  for (const e of [PIC.leftEye, PIC.rightEye]) {
-    const x = e.x * W, y = e.y * H;
-    const bottom = y - EH + 2 * EH * b;
+  eyes.forEach(([x, y], i) => {
     fx.save();
     fx.beginPath();
     fx.ellipse(x, y, EW, EH, 0, 0, 7);
     fx.clip();
-    fx.drawImage(pic, x - EW, y - EH * 1.7, EW * 2, EH * .6, x - EW, y - EH, EW * 2, 2 * EH * b);
-    fx.strokeStyle = "#08132f";
-    fx.lineWidth = 9;
-    fx.beginPath();
-    fx.moveTo(x - EW, bottom - 20);
-    fx.quadraticCurveTo(x, bottom + 15, x + EW, bottom - 20);
-    fx.stroke();
+    fx.fillStyle = skins[i];
+    fx.fillRect(x - EW, y - EH, EW * 2, EH * 2 * b);
     fx.restore();
+  });
+}
+
+function lashes(b) {
+  ctx.strokeStyle = "#030817";
+  ctx.lineWidth = EH * .25;
+  ctx.lineCap = "round";
+  for (const [x, y] of eyes) {
+    const edge = y - EH + EH * 1.7 * b;
+    ctx.beginPath();
+    ctx.moveTo(x - EW * .9, edge - EH * .25);
+    ctx.quadraticCurveTo(x, edge + EH * .5, x + EW * .9, edge - EH * .25);
+    ctx.stroke();
   }
 }
 
-// 5 languages pop out of the screen
+// 5 languages pop out while zoomed
 function popOut(cw, ch) {
   const spots = [[.3, .17], [.7, .27], [.5, .68], [.3, .79], [.7, .9]];
   const round = Math.floor(clock / 3);
@@ -98,7 +137,7 @@ function popOut(cw, ch) {
     const t = clock % 3 - i * .2;
     if (t <= 0) return;
     const u = Math.min(t / .45, 1) - 1;
-    const scale = 1 + 2.7 * u * u * u + 1.7 * u * u;  // bounce
+    const scale = 1 + 2.7 * u * u * u + 1.7 * u * u;
     const [name, phrase] = LANGUAGES[(round * 5 + i) % LANGUAGES.length];
     const size = cw * .065;
     ctx.save();
@@ -119,18 +158,29 @@ function popOut(cw, ch) {
 }
 
 const ease = t => t * t * (3 - 2 * t);
-let frames, last, clock = 0, paused = false;
 
-function timeline() {
+function start(points) {
+  eyes = points.map(e => [e.x * W, e.y * H]);
+  const [L, R] = eyes;
+  EW = Math.hypot(R[0] - L[0], R[1] - L[1]) * .28;
+  EH = EW * .55;
+  const p = pic.getContext("2d");
+  skins = eyes.map(([x, y]) => `rgb(${p.getImageData(x, Math.min(H - 1, y + EH * 1.6), 1, 1).data.slice(0, 3)})`);
+
   const mid = words.reduce((a, b) =>
     Math.hypot(b.x + b.w / 2 - 500, b.y - 600) < Math.hypot(a.x + a.w / 2 - 500, a.y - 600) ? b : a);
-  const first = [mid.x + mid.w / 2, mid.y - 3, 14];
-  const all = [500, 700, 1];
-  const L = [PIC.leftEye.x * W, PIC.leftEye.y * H];
-  const R = [PIC.rightEye.x * W, PIC.rightEye.y * H];
+  const first = [mid.x + mid.w / 2, mid.y - 3, 14], all = [500, 700, 1];
   frames = [[0, ...first], [2, ...first], [7, ...all], [10, ...all],
-    [13, ...L, 4.5], [17, ...L, 6], [20, ...R, 4.5], [24, ...R, 6],
+    [13, ...L, 3.5], [17, ...L, 4.5], [20, ...R, 3.5], [24, ...R, 4.5],
     [28, ...all], [31, ...all], [35, ...first]];
+
+  canvas.onclick = () => {
+    if (!started) { started = true; clock = 0; }
+    else paused = !paused;
+    if (paused) song.pause();
+    else song.play().catch(() => {});
+  };
+  requestAnimationFrame(draw);
 }
 
 function camera(t) {
@@ -152,7 +202,8 @@ function draw(now) {
   const move = [k, 0, 0, k, cw / 2 - cam.x * k, ch / 2 - cam.y * k];
 
   const p = clock % 2.5;
-  blink(p < .4 ? Math.sin(p / .4 * Math.PI) : 0);
+  const b = p < .6 ? Math.min(1, Math.sin(p / .6 * Math.PI) * 1.4) : 0;
+  blink(b);
 
   lx.setTransform(1, 0, 0, 1, 0, 0);
   lx.globalCompositeOperation = "source-over";
@@ -174,11 +225,16 @@ function draw(now) {
   ctx.fillStyle = "#030817";
   ctx.fillRect(0, 0, cw, ch);
   ctx.setTransform(...move);
-  ctx.globalAlpha = .3;
+  ctx.globalAlpha = .35;
   ctx.drawImage(face, 0, 0);
   ctx.globalAlpha = 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(layer, 0, 0);
+  if (b > 0) {
+    ctx.setTransform(...move);
+    lashes(b);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
   if (cam.z > 2) popOut(cw, ch);
 
   const text = !started ? "Tap to play ♪"
@@ -191,22 +247,15 @@ function draw(now) {
 }
 
 function begin(source) {
-  try { tint(source); }
-  catch (e) { pic.width = W; tint(placeholder()); }
+  tint(source);
   buildWords();
-  timeline();
-  requestAnimationFrame(draw);
+  const saved = JSON.parse(localStorage.getItem("eyes:" + location.pathname));
+  if (location.hash !== "#set" && PIC.ready) start([PIC.leftEye, PIC.rightEye]);
+  else if (location.hash !== "#set" && saved) start(saved);
+  else setup();
 }
-
-// First tap starts the song; later taps pause and resume
-canvas.onclick = () => {
-  if (!started) { started = true; clock = 0; }
-  else paused = !paused;
-  if (paused) song.pause();
-  else song.play().catch(() => {});
-};
 
 const photo = new Image();
 photo.onload = () => begin(photo);
-photo.onerror = () => begin(placeholder());
+photo.onerror = () => { missing = true; begin(placeholder()); };
 photo.src = PIC.file;

@@ -1,9 +1,15 @@
 const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
 const layer = document.createElement("canvas"), lx = layer.getContext("2d");
-const $ = id => document.getElementById(id);
+const caption = document.getElementById("caption");
 const W = 1000, H = 1400, words = [];
 const make = (w, h) => Object.assign(document.createElement("canvas"), { width: w, height: h });
-const mask = make(W * 2, H * 2), pic = make(W, H);
+const mask = make(W * 2, H * 2), pic = make(W, H), face = make(W, H);
+const fx = face.getContext("2d");
+const EW = PIC.eyeWidth || 120;   // eye half-width for blinking
+const EH = PIC.eyeHeight || 55;   // eye half-height for blinking
+const song = new Audio("song.mp3");
+song.loop = true;
+let started = false;
 
 function resize() {
   const d = Math.min(devicePixelRatio || 1, 2);
@@ -30,7 +36,6 @@ function buildWords() {
   }
 }
 
-// Turns any picture into the glowing blue style
 function tint(source) {
   const p = pic.getContext("2d");
   const s = Math.max(W / source.width, H / source.height);
@@ -47,30 +52,74 @@ function tint(source) {
   p.putImageData(img, 0, 0);
 }
 
-// Simple drawn eyes, shown only if photo.jpg is missing
 function placeholder() {
   const c = make(W, H), g = c.getContext("2d");
   g.fillStyle = "#ccc";
   g.fillRect(0, 0, W, H);
   [PIC.leftEye, PIC.rightEye].forEach(e => {
     const x = e.x * W, y = e.y * H;
-    const oval = (rx, ry, color) => {
+    [[115, 55, "#222"], [100, 42, "#eee"], [42, 42, "#333"], [18, 18, "#000"]].forEach(([rx, ry, color]) => {
       g.fillStyle = color;
       g.beginPath();
       g.ellipse(x, y, rx, ry, 0, 0, 7);
       g.fill();
-    };
-    oval(115, 55, "#222");
-    oval(100, 42, "#eee");
-    oval(42, 42, "#333");
-    oval(18, 18, "#000");
-    g.fillRect(x - 110, y - 120, 220, 22);
+    });
   });
   return c;
 }
 
+// Both eyes close and open together
+function blink(b) {
+  fx.drawImage(pic, 0, 0);
+  if (b <= 0) return;
+  for (const e of [PIC.leftEye, PIC.rightEye]) {
+    const x = e.x * W, y = e.y * H;
+    const bottom = y - EH + 2 * EH * b;
+    fx.save();
+    fx.beginPath();
+    fx.ellipse(x, y, EW, EH, 0, 0, 7);
+    fx.clip();
+    fx.drawImage(pic, x - EW, y - EH * 1.7, EW * 2, EH * .6, x - EW, y - EH, EW * 2, 2 * EH * b);
+    fx.strokeStyle = "#08132f";
+    fx.lineWidth = 9;
+    fx.beginPath();
+    fx.moveTo(x - EW, bottom - 20);
+    fx.quadraticCurveTo(x, bottom + 15, x + EW, bottom - 20);
+    fx.stroke();
+    fx.restore();
+  }
+}
+
+// 5 languages pop out of the screen
+function popOut(cw, ch) {
+  const spots = [[.3, .17], [.7, .27], [.5, .68], [.3, .79], [.7, .9]];
+  const round = Math.floor(clock / 3);
+  spots.forEach(([sx, sy], i) => {
+    const t = clock % 3 - i * .2;
+    if (t <= 0) return;
+    const u = Math.min(t / .45, 1) - 1;
+    const scale = 1 + 2.7 * u * u * u + 1.7 * u * u;  // bounce
+    const [name, phrase] = LANGUAGES[(round * 5 + i) % LANGUAGES.length];
+    const size = cw * .065;
+    ctx.save();
+    ctx.translate(cw * sx, ch * sy);
+    ctx.scale(scale, scale);
+    ctx.globalAlpha = Math.max(0, Math.min(1, (3 - clock % 3) * 3));
+    ctx.textAlign = "center";
+    ctx.shadowColor = "#3d8bff";
+    ctx.shadowBlur = size * .8;
+    ctx.fillStyle = "#fff";
+    ctx.font = `bold ${size}px Georgia, serif`;
+    ctx.fillText(phrase, 0, 0, cw * .55);
+    ctx.font = `${size * .45}px sans-serif`;
+    ctx.fillStyle = "#b8d4ff";
+    ctx.fillText(name, 0, size * .8);
+    ctx.restore();
+  });
+}
+
 const ease = t => t * t * (3 - 2 * t);
-let frames, start, last, clock = 0, paused = false;
+let frames, last, clock = 0, paused = false;
 
 function timeline() {
   const mid = words.reduce((a, b) =>
@@ -79,7 +128,6 @@ function timeline() {
   const all = [500, 700, 1];
   const L = [PIC.leftEye.x * W, PIC.leftEye.y * H];
   const R = [PIC.rightEye.x * W, PIC.rightEye.y * H];
-  // [time, x, y, zoom]
   frames = [[0, ...first], [2, ...first], [7, ...all], [10, ...all],
     [13, ...L, 4.5], [17, ...L, 6], [20, ...R, 4.5], [24, ...R, 6],
     [28, ...all], [31, ...all], [35, ...first]];
@@ -103,6 +151,9 @@ function draw(now) {
   const k = Math.max(cw / W, Math.min(ch / H, cw / W * 1.3)) * cam.z;
   const move = [k, 0, 0, k, cw / 2 - cam.x * k, ch / 2 - cam.y * k];
 
+  const p = clock % 2.5;
+  blink(p < .4 ? Math.sin(p / .4 * Math.PI) : 0);
+
   lx.setTransform(1, 0, 0, 1, 0, 0);
   lx.globalCompositeOperation = "source-over";
   lx.clearRect(0, 0, cw, ch);
@@ -117,29 +168,25 @@ function draw(now) {
         lx.fillText(w.t, w.x, w.y);
   }
   lx.globalCompositeOperation = "source-in";
-  lx.drawImage(pic, 0, 0);
+  lx.drawImage(face, 0, 0);
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.fillStyle = "#030817";
   ctx.fillRect(0, 0, cw, ch);
   ctx.setTransform(...move);
   ctx.globalAlpha = .3;
-  ctx.drawImage(pic, 0, 0);
+  ctx.drawImage(face, 0, 0);
   ctx.globalAlpha = 1;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(layer, 0, 0);
+  if (cam.z > 2) popOut(cw, ch);
 
-  const text = t < 4 ? "before 2026 ends, I made you this"
+  const text = !started ? "Tap to play ♪"
+    : t < 4 ? "before 2026 ends, I made you this"
     : t < 8 ? "every “I love you”"
     : t < 12 ? "became you" : t > 28 && t < 33 ? "I love you ❤" : "";
-  if (text) $("caption").textContent = text;
-  $("caption").style.opacity = text ? 1 : 0;
-
-  // Language name appears whenever the camera is zoomed in
-  const [name, phrase] = LANGUAGES[Math.floor(clock / 1.2) % LANGUAGES.length];
-  $("lang").textContent = name;
-  $("phrase").textContent = phrase;
-  $("card").style.opacity = cam.z > 2 ? 1 : 0;
+  if (text) caption.textContent = text;
+  caption.style.opacity = text ? 1 : 0;
   requestAnimationFrame(draw);
 }
 
@@ -151,7 +198,14 @@ function begin(source) {
   requestAnimationFrame(draw);
 }
 
-canvas.onclick = () => paused = !paused;
+// First tap starts the song; later taps pause and resume
+canvas.onclick = () => {
+  if (!started) { started = true; clock = 0; }
+  else paused = !paused;
+  if (paused) song.pause();
+  else song.play().catch(() => {});
+};
+
 const photo = new Image();
 photo.onload = () => begin(photo);
 photo.onerror = () => begin(placeholder());
